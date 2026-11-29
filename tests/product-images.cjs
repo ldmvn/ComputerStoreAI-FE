@@ -4,13 +4,13 @@ const { randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const sharp = require('../../backend/node_modules/sharp');
-require('../../backend/node_modules/dotenv').config({ path: path.resolve(__dirname, '../../backend/.env') });
+const sharp = require('../../ComputerStoreAI-BE/node_modules/sharp');
+require('../../ComputerStoreAI-BE/node_modules/dotenv').config({ path: path.resolve(__dirname, '../../ComputerStoreAI-BE/.env') });
 
 (async () => {
-  const { prisma } = await import('../../backend/src/config/prisma.js');
-  const { createAccessToken } = await import('../../backend/src/services/token.service.js');
-  const { removeProductImage, productMediaDirectory } = await import('../../backend/src/services/productMedia.service.js');
+  const { prisma } = await import('../../ComputerStoreAI-BE/src/config/prisma.js');
+  const { createAccessToken } = await import('../../ComputerStoreAI-BE/src/services/token.service.js');
+  const { removeProductImage, productMediaDirectory } = await import('../../ComputerStoreAI-BE/src/services/productMedia.service.js');
   const base = process.env.TEST_URL || 'http://localhost:3000';
   const api = process.env.PRODUCT_TEST_API || 'http://localhost:5000/api';
   const backendOrigin = new URL(api).origin;
@@ -40,7 +40,7 @@ require('../../backend/node_modules/dotenv').config({ path: path.resolve(__dirna
   }
   async function imageLoaded(locator, expected) {
     await locator.waitFor();
-    assert.equal(await locator.getAttribute('src'), new URL(expected, backendOrigin).href);
+    assert.equal(new URL(await locator.getAttribute('src'), base).pathname, new URL(expected, base).pathname); // media is served through the web origin
     await locator.evaluate(image => image.complete && image.naturalWidth > 0 ? Promise.resolve() : new Promise((resolve, reject) => { image.addEventListener('load', resolve, { once: true }); image.addEventListener('error', () => reject(Error('Image did not load: ' + image.src)), { once: true }); }));
     assert.ok(await locator.evaluate(image => image.naturalWidth > 0));
   }
@@ -53,7 +53,7 @@ require('../../backend/node_modules/dotenv').config({ path: path.resolve(__dirna
     user = await prisma.user.create({ data: { fullName: marker, email: `${marker}@example.com`, phone: marker, passwordHash: 'unused-browser-test', role: 'ADMIN' } });
     token = createAccessToken(user);
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
-    await context.addInitScript(value => sessionStorage.setItem('accessToken', value), token);
+    await context.addCookies([{ name: 'accessToken', value: token, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Strict' }]);
     const page = await context.newPage();
     page.on('pageerror', error => errors.push(error.message));
     page.on('response', response => { if (response.url().includes('/media/products/')) imageResponses.push({ url: response.url(), status: response.status() }); });
@@ -70,7 +70,7 @@ require('../../backend/node_modules/dotenv').config({ path: path.resolve(__dirna
       return { dialog, name };
     }
     async function save(dialog, method = 'POST', expectedStatus = 201) {
-      const pending = page.waitForResponse(response => response.url().startsWith(api + '/admin/products') && response.request().method() === method);
+      const pending = page.waitForResponse(response => new URL(response.url()).pathname.startsWith('/api/admin/products') && response.request().method() === method);
       await dialog.getByRole('button', { name: 'Lưu sản phẩm', exact: true }).click();
       const response = await pending;
       const data = await response.json();
@@ -103,13 +103,13 @@ require('../../backend/node_modules/dotenv').config({ path: path.resolve(__dirna
     console.log('PASS 1: product without an image saves and shows a placeholder');
 
     ({ dialog } = await openCreate('one-image'));
-    await dialog.locator('input[type="file"]').setInputFiles({ name: 'invalid.gif', mimeType: 'image/gif', buffer: png });
+    await dialog.locator('input[type="file"][multiple]').setInputFiles({ name: 'invalid.gif', mimeType: 'image/gif', buffer: png });
     assert.match(await dialog.getByRole('alert').textContent(), /JPG, PNG/);
     const oversized = Buffer.alloc(10 * 1024 * 1024 + 1);
     png.copy(oversized);
-    await dialog.locator('input[type="file"]').setInputFiles({ name: 'large.png', mimeType: 'image/png', buffer: oversized });
+    await dialog.locator('input[type="file"][multiple]').setInputFiles({ name: 'large.png', mimeType: 'image/png', buffer: oversized });
     assert.match(await dialog.getByRole('alert').textContent(), /10 MB/);
-    await dialog.locator('input[type="file"]').setInputFiles({ name: 'product.png', mimeType: 'image/png', buffer: png });
+    await dialog.locator('input[type="file"][multiple]').setInputFiles({ name: 'product.png', mimeType: 'image/png', buffer: png });
     await dialog.getByAltText('Ảnh mới').evaluate(image => image.complete && image.naturalWidth ? Promise.resolve() : new Promise(resolve => image.onload = resolve));
     assert.ok((await dialog.getByAltText('Ảnh mới').getAttribute('src')).startsWith('blob:'));
     let result = await save(dialog);
@@ -142,7 +142,7 @@ require('../../backend/node_modules/dotenv').config({ path: path.resolve(__dirna
 
     dialog = await edit(product);
     await imageLoaded(dialog.locator('img').first(), product.primaryImage);
-    await dialog.locator('input[type="file"]').setInputFiles([{ name: 'second.jpeg', mimeType: 'image/jpeg', buffer: jpeg }, { name: 'third.webp', mimeType: 'image/webp', buffer: webp }]);
+    await dialog.locator('input[type="file"][multiple]').setInputFiles([{ name: 'second.jpeg', mimeType: 'image/jpeg', buffer: jpeg }, { name: 'third.webp', mimeType: 'image/webp', buffer: webp }]);
     assert.equal(await dialog.getByAltText('Ảnh mới').count(), 2);
     product = (await save(dialog, 'PUT', 200)).product;
     assert.equal(product.images.length, 3);
@@ -206,7 +206,7 @@ require('../../backend/node_modules/dotenv').config({ path: path.resolve(__dirna
     console.log('PASS removal/replacement: explicit removal cleans relations/files and new image becomes primary');
 
     dialog = await edit(product);
-    await dialog.locator('input[type="file"]').setInputFiles({ name: 'corrupt.png', mimeType: 'image/png', buffer: png.subarray(0, 32) });
+    await dialog.locator('input[type="file"][multiple]').setInputFiles({ name: 'corrupt.png', mimeType: 'image/png', buffer: png.subarray(0, 32) });
     await save(dialog, 'PUT', 400);
     assert.match(await dialog.getByRole('alert').textContent(), /Ảnh không hợp lệ|Nội dung ảnh/);
     assert.equal(await prisma.productImage.count({ where: { productId: product.id } }), 1);
@@ -216,7 +216,7 @@ require('../../backend/node_modules/dotenv').config({ path: path.resolve(__dirna
     assert.equal(rejected.status, 400);
     assert.match(rejected.data.message, /10 MB/);
     assert.equal(await prisma.productImage.count({ where: { productId: product.id } }), 1);
-    assert.ok(imageResponses.some(response => response.status === 200 && response.url.startsWith(backendOrigin)));
+    assert.ok(imageResponses.some(response => response.status === 200 && response.url.startsWith(base)));
     assert.deepEqual(imageResponses.filter(response => response.status >= 400), []);
     assert.deepEqual(errors, []);
     console.log('PASS validation: invalid MIME/corrupt content shows Admin error without losing saved images');

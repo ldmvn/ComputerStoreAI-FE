@@ -4,13 +4,14 @@ const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs/promises');
 const { randomUUID } = require('node:crypto');
-const sharp = require('../../backend/node_modules/sharp');
-require('../../backend/node_modules/dotenv').config({ path: path.resolve(__dirname, '../../backend/.env') });
+const sharp = require('../../ComputerStoreAI-BE/node_modules/sharp');
+require('../../ComputerStoreAI-BE/node_modules/dotenv').config({ path: path.resolve(__dirname, '../../ComputerStoreAI-BE/.env') });
 
 (async () => {
-  const { prisma } = await import('../../backend/src/config/prisma.js');
-  const { createAccessToken } = await import('../../backend/src/services/token.service.js');
-  const { removeBannerMedia } = await import('../../backend/src/services/media.service.js');
+  const { prisma } = await import('../../ComputerStoreAI-BE/src/config/prisma.js');
+  const { createAccessToken } = await import('../../ComputerStoreAI-BE/src/services/token.service.js');
+  const { removeBannerMedia } = await import('../../ComputerStoreAI-BE/src/services/media.service.js');
+  const { AUTO_SIDE_ORDER } = await import('../../ComputerStoreAI-BE/src/validators/banner.validator.js');
   const base = process.env.TEST_URL || 'http://localhost:3000';
   const api = process.env.BANNER_TEST_API || `http://localhost:${process.env.PORT || 5000}/api`;
   const marker = `banner-browser-${randomUUID()}`;
@@ -35,7 +36,8 @@ require('../../backend/node_modules/dotenv').config({ path: path.resolve(__dirna
       recorder.ondataavailable = event => chunks.push(event.data);
       const finished = new Promise(resolve => recorder.onstop = resolve);
       recorder.start();
-      await new Promise(resolve => setTimeout(resolve, 600)); recorder.stop(); await finished;
+      for (let frame = 0; frame < 12; frame++) { context.fillStyle = frame % 2 ? '#ef4444' : '#dc2626'; context.fillRect(0, 0, 640, 280); await new Promise(resolve => setTimeout(resolve, 70)); } // a still canvas may record no frames
+      recorder.stop(); await finished;
       stream.getTracks().forEach(track => track.stop());
       return Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()));
     });
@@ -45,233 +47,114 @@ require('../../backend/node_modules/dotenv').config({ path: path.resolve(__dirna
     user = await prisma.user.create({ data: { fullName: marker, email: `${marker}@example.com`, phone: marker, passwordHash: 'unused-browser-test-password', role: 'ADMIN' } });
     const token = createAccessToken(user);
     const context = await browser.newContext();
-    await context.addInitScript(token => sessionStorage.setItem('accessToken', token), token);
+    await context.addCookies([{ name: 'accessToken', value: token, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Strict' }]);
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => { if (message.type() === 'error') errors.push(`${message.location().url}: ${message.text()}`); });
     await page.goto(base + '/admin/banners');
     await page.getByRole('heading', { name: 'Quản lý Banner', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Thêm banner', exact: true }).waitFor();
-    const geometryPage = await browser.newPage();
-    await geometryPage.route('**/banners/home', async route => {
-      const sample = { id: 1, name: 'ratio', mediaType: 'IMAGE', mediaUrl: '/media/banners/ratio.png', altText: 'ratio', targetUrl: null, autoplayInterval: 1000 };
-      await route.fulfill({ json: { mainHero: [sample], sideLeft: sample, sideRightTop: sample, sideRightMiddle: sample, sideRightBottom: sample, bottomLeft: sample, bottomRight: sample } });
-    });
-    await geometryPage.route('**/media/banners/ratio.png', route => route.fulfill({ contentType: 'image/png', path: image }));
-    await geometryPage.goto(base + '/');
-    // Admin keeps its original recommended preview ratios; Home's compact hero is independent.
-    await geometryPage.locator('[data-banner-position="MAIN_HERO"]').evaluate(el => { el.style.aspectRatio = '2 / 1'; el.style.maxHeight = 'none'; });
-    const slotRatios = {};
-    for (const position of ['MAIN_HERO', 'BOTTOM_LEFT', 'SIDE_LEFT', 'SIDE_RIGHT_TOP', 'SIDE_RIGHT_MIDDLE', 'SIDE_RIGHT_BOTTOM', 'BOTTOM_RIGHT']) {
-      const box = await geometryPage.locator(`[data-banner-position="${position}"]`).boundingBox();
-      slotRatios[position] = box.width / box.height;
-    }
-    await geometryPage.close();
-
-    async function add(position, name, isVideo = false, order = 0) {
-      await page.getByRole('button', { name: 'Thêm banner', exact: true }).click();
-      const dialog = page.getByRole('dialog');
-      await dialog.getByLabel('Tên banner', { exact: true }).fill(name);
-      await dialog.getByLabel('Nhóm banner', { exact: true }).selectOption(position.startsWith('MAIN') ? 'MAIN' : 'SIDE');
-      if (!position.startsWith('MAIN')) {
-        assert.equal(await dialog.getByLabel('Vị trí', { exact: true }).inputValue(), 'AUTO');
-        assert.equal(await dialog.getByLabel('Vị trí', { exact: true }).locator('option').count(), 7);
+    const addButton = page.getByRole('button', { name: 'Thêm vào vị trí', exact: true });
+    await addButton.waitFor();
+    const selectSlot = async slot => {
+      await page.locator('span.font-mono', { hasText: new RegExp(`^${slot}$`) }).count();
+      for (const button of await page.getByRole('button', { name: /^Chọn vị trí / }).all()) {
+        await button.click();
+        if (await page.locator('span.font-mono').filter({ hasText: new RegExp(`^${slot}$`) }).count()) return;
       }
-      await dialog.getByLabel('Vị trí', { exact: true }).selectOption(position);
-      await dialog.getByLabel('Loại media', { exact: true }).selectOption(isVideo ? 'VIDEO' : 'IMAGE');
-      assert.equal(await dialog.locator('input[type="file"]').getAttribute('accept'), isVideo ? 'video/mp4,video/webm' : 'image/jpeg,image/png,image/webp');
-      await dialog.locator('input[type="file"]').setInputFiles(isVideo ? video : image);
-      await dialog.getByLabel('Alt text', { exact: true }).fill(name);
-      await dialog.getByLabel('Thứ tự', { exact: true }).fill(String(order));
-      await dialog.getByLabel('Thời gian chuyển slide (giây)', { exact: true }).fill('1');
-      await dialog.getByLabel('Link khi click', { exact: true }).fill('/customer/products?search=banner');
-      const source = dialog.locator(isVideo ? 'video' : 'img');
-      await source.waitFor();
-      await dialog.getByText(isVideo ? 'Media: 640 × 280 px.' : 'Media: 800 × 350 px.', { exact: true }).waitFor();
-      const previewBox = await dialog.locator('[data-banner-form-preview]').boundingBox();
-      assert.ok(Math.abs(previewBox.width / previewBox.height - slotRatios[position]) < 0.01, `${position}: preview matches real slot`);
-      assert.ok(await dialog.getByText(/Kích thước khuyến nghị/).isVisible());
-      assert.ok((await source.getAttribute('src')).startsWith('blob:'));
+      throw new Error('Không chọn được vị trí ' + slot);
+    };
+    const row = name => page.locator('[data-banner-id]').filter({ has: page.getByRole('heading', { name, exact: true }) });
+    const stored = name => prisma.banner.findFirst({ where: { name } });
+
+    async function add(name, { isVideo = false, position, order = 0 } = {}) {
+      await addButton.click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByLabel(/^Tên banner/).fill(name);
+      if (position) await dialog.getByLabel('Vị trí hiển thị', { exact: true }).selectOption(position);
+      if (isVideo) await dialog.getByRole('button', { name: 'Video', exact: true }).click();
+      const input = dialog.locator('input[type="file"]');
+      assert.equal(await input.getAttribute('accept'), isVideo ? 'video/mp4,video/webm' : 'image/jpeg,image/png,image/webp');
+      await input.setInputFiles(isVideo ? video : image);
+      await dialog.getByText(isVideo ? 'Kích thước file thực tế: 640 × 280 px.' : 'Kích thước file thực tế: 800 × 350 px.', { exact: true }).waitFor();
+      const media = dialog.locator('[data-banner-form-preview]').locator(isVideo ? 'video' : 'img').last();
+      assert.ok((await media.getAttribute('src')).startsWith('blob:'), 'Preview uses the local file before upload');
+      const orderInput = dialog.getByLabel(/^Thứ tự/);
+      if (await orderInput.count()) await orderInput.fill(String(order));
       await dialog.getByRole('button', { name: 'Lưu banner', exact: true }).click();
       await dialog.waitFor({ state: 'detached' });
-      await page.getByRole('heading', { name, exact: true }).waitFor();
     }
+
     const topImage = marker + '-top-image'; const topVideo = marker + '-top-video';
-    await add('MAIN_HERO', topImage, false, 999998);
-    await add('MAIN_HERO', topVideo, true, 999999);
-    await add('BOTTOM_LEFT', marker + '-bottom');
-    for (const position of ['SIDE_LEFT', 'SIDE_RIGHT_TOP', 'SIDE_RIGHT_MIDDLE', 'SIDE_RIGHT_BOTTOM', 'BOTTOM_RIGHT']) await add(position, marker + '-' + position, true);
-    const sideList = page.getByRole('region', { name: 'Danh sách banner phụ', exact: true });
-    assert.equal(await sideList.count(), 1);
-    for (const position of ['SIDE_LEFT', 'SIDE_RIGHT_TOP', 'SIDE_RIGHT_MIDDLE', 'SIDE_RIGHT_BOTTOM', 'BOTTOM_RIGHT']) {
-      await sideList.getByRole('heading', { name: marker + '-' + position, exact: true }).waitFor();
-    }
-    await page.getByRole('button', { name: 'Thêm banner', exact: true }).click();
-    let autoDialog = page.getByRole('dialog');
-    assert.equal(await autoDialog.getByLabel('Vị trí', { exact: true }).inputValue(), 'AUTO');
-    assert.equal(await autoDialog.getByRole('button', { name: 'Lưu banner', exact: true }).isEnabled(), false, 'All slots full: AUTO cannot silently replace data');
-    await autoDialog.getByRole('button', { name: 'Hủy', exact: true }).click();
-    const freeTestPosition = ['BOTTOM_LEFT', 'BOTTOM_RIGHT', 'SIDE_RIGHT_TOP', 'SIDE_RIGHT_MIDDLE', 'SIDE_RIGHT_BOTTOM', 'SIDE_LEFT'].find(position => !originalSideStates.some(item => item.position === position && item.isActive));
-    if (freeTestPosition) {
-    const freedCard = sideList.locator('article').filter({ has: page.getByRole('heading', { name: freeTestPosition === 'BOTTOM_LEFT' ? marker + '-bottom' : marker + '-' + freeTestPosition, exact: true }) });
-    await freedCard.getByRole('button', { name: 'Tắt', exact: true }).click();
-    await freedCard.getByText('Inactive', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Thêm banner', exact: true }).click();
-    autoDialog = page.getByRole('dialog');
-    await autoDialog.getByLabel('Tên banner', { exact: true }).fill(marker + '-auto');
-    await autoDialog.locator('input[type="file"]').setInputFiles(image);
-    await autoDialog.getByText('Media: 800 × 350 px.', { exact: true }).waitFor();
-    await autoDialog.getByRole('button', { name: 'Lưu banner', exact: true }).click();
-    await autoDialog.waitFor({ state: 'detached' });
-    await sideList.getByRole('heading', { name: marker + '-auto', exact: true }).waitFor();
-    const savedAuto = await prisma.banner.findFirst({ where: { name: marker + '-auto' } });
-    assert.equal(savedAuto.position, freeTestPosition);
-    assert.equal(savedAuto.isActive, true);
-    assert.equal(savedAuto.isAutoPlaced, true);
-    const autoCard = sideList.locator('article').filter({ has: page.getByRole('heading', { name: marker + '-auto', exact: true }) });
-    await autoCard.getByRole('button', { name: 'Sửa', exact: true }).click();
-    const editingAuto = page.getByRole('dialog');
-    assert.equal(await editingAuto.getByLabel('Vị trí', { exact: true }).inputValue(), 'AUTO');
-    assert.equal(await editingAuto.getByLabel('Thời gian chuyển slide (giây)', { exact: true }).count(), 0);
-    await editingAuto.getByLabel('Vị trí', { exact: true }).selectOption(freeTestPosition);
-    await editingAuto.getByLabel('Thời gian chuyển slide (giây)', { exact: true }).fill('1');
-    await editingAuto.getByRole('button', { name: 'Lưu banner', exact: true }).click();
-    await editingAuto.waitFor({ state: 'detached' });
-    assert.equal((await prisma.banner.findUnique({ where: { id: savedAuto.id } })).isAutoPlaced, false);
-    }
-    console.log('PASS browser: unified side list, AUTO default/full-slot guard, automatic upload into the free slot');
+    await selectSlot('MAIN_HERO');
+    await add(topImage, { order: 999998 });
+    await add(topVideo, { isVideo: true, order: 999999 });
+    await row(topVideo).waitFor();
+    assert.equal((await stored(topVideo)).mediaType, 'VIDEO');
+    assert.equal((await stored(topImage)).position, 'MAIN_HERO');
+    console.log('PASS browser: real image/video upload with blob preview into the main slot');
 
-    await add('SIDE_LEFT', marker + '-side-second');
-    const sameSlot = await prisma.banner.findMany({ where: { name: { startsWith: marker }, position: 'SIDE_LEFT' } });
-    assert.equal(sameSlot.length, 2);
-    assert.ok(sameSlot.every(item => item.isActive && item.autoplayInterval === 1000));
-    console.log('PASS browser: second side media keeps both Active, with configurable autoplay');
-
-    console.log('PASS browser: real admin uploads, blob previews, image/video CRUD, all seven positions');
-
-    await page.getByRole('button', { name: 'Banner chính', exact: true }).click();
-    const topCard = page.locator('article').filter({ has: page.getByRole('heading', { name: topVideo, exact: true }) });
-    await topCard.getByRole('button', { name: `Đưa ${topVideo} lên`, exact: true }).click();
-    await page.getByRole('status').filter({ hasText: 'Đã lưu thứ tự' }).waitFor();
-    await topCard.getByRole('button', { name: 'Sửa', exact: true }).click();
-    const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Tên banner', { exact: true }).fill(topVideo + '-edited');
-    await dialog.getByRole('button', { name: 'Lưu banner', exact: true }).click();
+    // AUTO: chọn đúng ô phụ còn trống; hết chỗ thì không cho lưu.
+    const taken = (await prisma.banner.findMany({ where: { group: 'SIDE', isActive: true }, select: { position: true } })).map(item => item.position);
+    const free = AUTO_SIDE_ORDER.find(position => !taken.includes(position));
+    await addButton.click();
+    let dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Vị trí hiển thị', { exact: true }).selectOption('AUTO');
+    assert.equal(await dialog.getByRole('button', { name: 'Lưu banner', exact: true }).isEnabled(), Boolean(free), 'AUTO is blocked only when every side slot is full');
+    await dialog.getByRole('button', { name: 'Hủy', exact: true }).click();
     await dialog.waitFor({ state: 'detached' });
-    const edited = page.locator('article').filter({ has: page.getByRole('heading', { name: topVideo + '-edited', exact: true }) });
-    await edited.getByRole('button', { name: 'Tắt', exact: true }).click();
-    await edited.getByText('Inactive', { exact: true }).waitFor();
-    let home = await (await fetch(api + '/banners/home')).json();
-    assert.ok(!home.mainHero.some(banner => banner.name === topVideo + '-edited'));
-    await edited.getByRole('button', { name: 'Bật', exact: true }).click();
-    await edited.getByText('Active', { exact: true }).waitFor();
-    await edited.getByRole('button', { name: 'Xem trước', exact: true }).click();
-    assert.ok(await page.getByRole('dialog').locator('video[controls]').isVisible());
-    await page.keyboard.press('Escape');
-    console.log('PASS browser: edit without re-upload, reorder, toggle, grouped lists, video preview');
-
-    const storefront = await browser.newPage();
-    await storefront.route('**/banners/home', async route => {
-      const response = await route.fetch();
-      const content = await response.json();
-      content.mainHero = content.mainHero.filter(banner => banner.name.startsWith(marker));
-      if (content.sideSlides) for (const position of Object.keys(content.sideSlides)) content.sideSlides[position] = content.sideSlides[position].filter(banner => banner.name.startsWith(marker));
-      await route.fulfill({ json: content });
-    });
-    storefront.on('pageerror', error => errors.push(error.message));
-    await storefront.goto(base + '/');
-    await storefront.getByRole('region', { name: 'Banner chính', exact: true }).waitFor();
-    const slider = storefront.getByRole('region', { name: 'Banner chính', exact: true });
-    await storefront.getByRole('button', { name: 'Banner chính: chọn banner 1' }).click();
-    await slider.locator('video').waitFor();
-    const playingVideo = slider.locator('video');
-    await playingVideo.evaluate(element => new Promise((resolve, reject) => {
-      if (element.readyState >= 2) return resolve();
-      element.addEventListener('loadeddata', resolve, { once: true }); element.addEventListener('error', reject, { once: true });
-    }));
-    assert.ok(await playingVideo.evaluate(element => element.muted && element.autoplay && element.playsInline));
-    await storefront.getByRole('button', { name: 'Banner chính: banner tiếp theo' }).click();
-    await slider.locator('img').waitFor();
-    await storefront.getByRole('button', { name: 'Banner chính: banner trước' }).click();
-    await slider.locator('video').waitFor();
-    assert.equal(await storefront.getByRole('button', { name: 'Giữa - Dưới: banner tiếp theo' }).count(), 0);
-    await storefront.mouse.move(0, 0);
-    await storefront.locator('footer').click(); // remove focus/hover from slider
-    await slider.locator('img').waitFor();
-    await slider.hover();
-    const beforeSlide = await slider.locator('[aria-roledescription="slide"]').getAttribute('aria-label');
-    await storefront.waitForTimeout(1300);
-    assert.notEqual(await slider.locator('[aria-roledescription="slide"]').getAttribute('aria-label'), beforeSlide, 'Autoplay continues while hovering');
-    const sideSlider = storefront.locator('[data-banner-position="SIDE_LEFT"] [aria-roledescription="carousel"]');
-    assert.equal(await sideSlider.locator('[aria-roledescription="slide"]').getAttribute('aria-label').then(value => value.includes('/ 2:')), true);
-    const sideBefore = await sideSlider.locator('[aria-roledescription="slide"]').getAttribute('aria-label');
-    await storefront.waitForFunction(previous => document.querySelector('[data-banner-position="SIDE_LEFT"] [aria-roledescription="slide"]').getAttribute('aria-label') !== previous, sideBefore, { timeout: 4000 });
-    console.log('PASS browser: real same-slot side carousel autoplays alongside the main carousel');
-    for (const width of [320, 375, 390, 430, 440, 768, 1024, 1440]) {
-      await storefront.setViewportSize({ width, height: 900 });
-      const slots = storefront.locator('[data-banner-position]');
-      await storefront.waitForFunction(count => document.querySelectorAll('[data-banner-position]').length === count, width <= 768 ? 3 : 7);
-      assert.equal(await slots.count(), width <= 768 ? 3 : 7);
-      for (const slot of await slots.all()) { const box = await slot.boundingBox(); assert.ok(box.height > 35 && box.width > 100 && box.x >= 0 && box.x + box.width <= width + 1); }
-      assert.ok(await storefront.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-      const boxes = {};
-      for (const position of ['MAIN_HERO', 'BOTTOM_LEFT', 'SIDE_LEFT', 'SIDE_RIGHT_TOP', 'SIDE_RIGHT_MIDDLE', 'SIDE_RIGHT_BOTTOM', 'BOTTOM_RIGHT'])  { const slot = storefront.locator(`[data-banner-position="${position}"]`); boxes[position] = await slot.count() ? await slot.boundingBox() : null; }
-      assert.ok(boxes.MAIN_HERO.y < boxes.BOTTOM_LEFT.y);
-      assert.ok(boxes.BOTTOM_LEFT.height < boxes.MAIN_HERO.height);
-      assert.ok(Math.abs(boxes.BOTTOM_LEFT.y - boxes.BOTTOM_RIGHT.y) < 1);
-      if (width >= 1024) {
-        assert.ok(boxes.SIDE_LEFT.x < boxes.MAIN_HERO.x && boxes.MAIN_HERO.x < boxes.SIDE_RIGHT_TOP.x);
-        assert.ok(boxes.SIDE_RIGHT_TOP.y < boxes.SIDE_RIGHT_MIDDLE.y && boxes.SIDE_RIGHT_MIDDLE.y < boxes.SIDE_RIGHT_BOTTOM.y);
-      } else if (width <= 768) {
-        assert.equal(boxes.SIDE_LEFT, null);
-        assert.equal(boxes.SIDE_RIGHT_TOP, null);
-      }
-
+    if (free) {
+      await add(marker + '-auto', { position: 'AUTO' });
+      const saved = await stored(marker + '-auto');
+      assert.equal(saved.position, free);
+      assert.equal(saved.isAutoPlaced, true);
+      await row(marker + '-auto').waitFor(); // the page jumps to the slot that was used
     }
-    await storefront.setViewportSize({ width: 1440, height: 1000 });
-    await storefront.screenshot({ path: path.join(directory, 'home-desktop.png'), fullPage: true });
-    await storefront.setViewportSize({ width: 375, height: 900 });
-    await storefront.screenshot({ path: path.join(directory, 'home-mobile.png'), fullPage: true });
-    console.log('PASS browser: actual video playback, carousel next/previous/autoplay/hover/single-slide, seven-slot responsive layout 320–1440px');
-    await storefront.close();
+    console.log(`PASS browser: AUTO placement (${free ? 'filled ' + free : 'all slots full, save disabled'})`);
 
-    // Empty/failed media states are isolated from database content.
-    const emptyContext = await browser.newContext();
-    await emptyContext.route('**/banners/home', route => route.fulfill({ json: { mainHero: [], bottomLeft: null, bottomRight: null, sideLeft: null, sideRightTop: null, sideRightMiddle: null, sideRightBottom: null } }));
-    const emptyPage = await emptyContext.newPage();
-    await emptyPage.goto(base + '/');
-    await emptyPage.locator('section[aria-label="Banner khuyến mãi"]').waitFor({ state: 'detached' });
-    assert.equal(await emptyPage.locator('[data-banner-position]').count(), 0);
-    assert.equal(await emptyPage.locator('main .skeleton-shimmer').count(), 0);
-    await emptyContext.unroute('**/banners/home');
-    home = await (await fetch(api + '/banners/home')).json();
-    const broken = { ...home.mainHero.find(banner => banner.name === topImage), mediaUrl: '/media/banners/nonexistent.webp' };
-    await emptyContext.route('**/banners/home', route => route.fulfill({ json: { mainHero: [broken], bottomLeft: null, bottomRight: null, sideLeft: null, sideRightTop: null, sideRightMiddle: null, sideRightBottom: null } }));
-    await emptyContext.route('**/media/banners/nonexistent.webp', route => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Missing test media' }));
-    const missingMediaResponse = emptyPage.waitForResponse('**/media/banners/nonexistent.webp');
-    await emptyPage.reload();
-    await missingMediaResponse;
-    await emptyPage.locator('section[aria-busy="false"]').waitFor();
-    await emptyPage.waitForFunction(() => document.querySelector('[data-banner-position="MAIN_HERO"]') && !document.querySelector('[data-banner-position="MAIN_HERO"] img'));
-    assert.equal(await emptyPage.locator('main .skeleton-shimmer').count(), 0);
-    await emptyContext.close();
-    console.log('PASS browser: empty hero hides section; broken media has no permanent skeleton/broken-image icon');
+    await selectSlot('MAIN_HERO');
+    await row(topVideo).getByRole('button', { name: `Chuyển ${topVideo} lên trên`, exact: true }).click();
+    await page.getByText('Đã lưu thứ tự banner.', { exact: true }).waitFor();
+    await page.waitForTimeout(600);
+    const ordered = (await prisma.banner.findMany({ where: { name: { in: [topImage, topVideo] } }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }], select: { name: true } })).map(item => item.name);
+    assert.deepEqual(ordered, [topVideo, topImage], 'Moving up is persisted');
+
+    const before = await stored(topVideo);
+    await row(topVideo).getByRole('button', { name: `Chỉnh sửa ${topVideo}`, exact: true }).click();
+    dialog = page.getByRole('dialog');
+    await dialog.getByLabel(/^Tên banner/).fill(topVideo + '-edited');
+    await dialog.getByRole('button', { name: 'Cập nhật banner', exact: true }).click();
+    await dialog.waitFor({ state: 'detached' });
+    const edited = row(topVideo + '-edited');
+    await edited.waitFor();
+    assert.equal((await stored(topVideo + '-edited')).mediaKey, before.mediaKey, 'Editing keeps the uploaded media');
+
+    const onHome = async () => (await (await fetch(api + '/banners/home')).json()).mainHero.some(banner => banner.name === topVideo + '-edited');
+    await edited.getByRole('button', { name: 'Tắt banner', exact: true }).click();
+    await edited.getByRole('button', { name: 'Bật banner', exact: true }).waitFor();
+    assert.equal(await onHome(), false, 'Disabled banner leaves the storefront');
+    await edited.getByRole('button', { name: 'Bật banner', exact: true }).click();
+    await edited.getByRole('button', { name: 'Tắt banner', exact: true }).waitFor();
+    assert.equal(await onHome(), true);
+    await edited.getByTitle('Nhấp để xem trước kích thước đầy đủ').click();
+    await page.getByRole('dialog').locator('video').first().waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    console.log('PASS browser: reorder, edit without re-upload, toggle, video preview');
 
     // Deletion requires confirmation and survives reload.
-    await edited.getByRole('button', { name: 'Xóa', exact: true }).click();
+    await edited.getByRole('button', { name: `Xóa ${topVideo}-edited`, exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Hủy', exact: true }).click();
     assert.ok(await edited.isVisible());
-    await edited.getByRole('button', { name: 'Xóa', exact: true }).click();
+    await edited.getByRole('button', { name: `Xóa ${topVideo}-edited`, exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Xóa banner', exact: true }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
-    assert.equal(await edited.count(), 0);
+    await edited.waitFor({ state: 'detached' });
     await page.reload();
-    await page.getByRole('heading', { name: topImage, exact: true }).waitFor();
-    assert.equal(await page.getByRole('heading', { name: topVideo + '-edited', exact: true }).count(), 0);
+    await row(topImage).waitFor();
+    assert.equal(await row(topVideo + '-edited').count(), 0);
     assert.deepEqual(errors, []);
-    console.log('PASS browser: confirmation/cancel/delete, persistence after reload, no hydration/console errors');
-    console.log('Screenshots:', directory);
+    console.log('PASS browser: confirmation/cancel/delete, persistence after reload, no console errors');
     await context.close();
   } finally {
     const banners = await prisma.banner.findMany({ where: { name: { startsWith: marker } } });

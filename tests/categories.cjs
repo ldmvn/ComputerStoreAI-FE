@@ -9,15 +9,14 @@ const now = '2026-10-02T10:00:00.000Z';
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const categories = [];
   let nextId = 1;
-  await context.addInitScript(() => {
-    localStorage.setItem('accessToken', 'category-test-token');
-    localStorage.setItem('authUser', JSON.stringify({ role: 'ADMIN' }));
-  });
   await context.route('**/api/**', async route => {
     const request = route.request();
     const url = new URL(request.url());
     const pathname = url.pathname;
     const reply = (status, json) => route.fulfill({ status, json });
+    if (pathname.includes('/content/')) return route.continue(); // public read-only settings
+    if (pathname.endsWith('/search/trending')) return reply(200, { trending: [] });
+    if (pathname.endsWith('/admin/roles/my-permissions')) return reply(200, { permissions: ['*'] });
     if (pathname.endsWith('/auth/me')) return reply(200, { user: { id: 1, fullName: 'Admin test', email: 'admin@example.com', phone: '0123456789', role: 'ADMIN' } });
     if (pathname.endsWith('/banners/home')) return reply(200, { mainHero: [], sideSlides: { SIDE_LEFT: [], SIDE_RIGHT_TOP: [], SIDE_RIGHT_MIDDLE: [], SIDE_RIGHT_BOTTOM: [], BOTTOM_LEFT: [], BOTTOM_RIGHT: [] } });
     if (pathname.endsWith('/product-sections/home')) return reply(200, { sections: [] });
@@ -92,13 +91,13 @@ const now = '2026-10-02T10:00:00.000Z';
     const activeMenuResponse = storePage.waitForResponse(response => response.url().includes('/categories/menu'));
     await storePage.goto(base);
     await activeMenuResponse;
-    await storePage.locator('header button[aria-label="Toggle menu"]').click();
-    await storePage.getByRole('button', { name: 'Mở Laptop' }).click();
+    await storePage.locator('header button.header-action[aria-label="Danh mục"]').click();
+    await storePage.locator('#mobile-category-drawer').getByRole('button', { name: 'Laptop', exact: true }).click();
     await storePage.locator('aside a[href="/customer/products?category=laptop-gaming"]').waitFor();
     await storePage.locator('aside').getByRole('button', { name: 'Đóng menu danh mục' }).click();
     for (const width of [320, 360, 375, 390, 430, 768]) {
       await storePage.setViewportSize({ width, height: 844 });
-      await storePage.locator('header button[aria-label="Toggle menu"]').click();
+      await storePage.locator('header button.header-action[aria-label="Danh mục"]').click();
       const drawer = storePage.getByRole('dialog', { name: 'Danh mục sản phẩm' });
       await drawer.waitFor();
       assert.equal(await drawer.locator('a[href="/admin/dashboard"]').count(), 0, `${width}px: no Dashboard link in category drawer`);
@@ -115,23 +114,20 @@ const now = '2026-10-02T10:00:00.000Z';
     assert.equal(categories[1].isActive, false, 'Editing an inactive category keeps it inactive');
 
     categories[1].productCount = 12;
-    page.once('dialog', dialog => dialog.accept());
     await page.getByRole('button', { name: 'Xóa Laptop Gaming' }).click();
-    await page.getByRole('alert').filter({ hasText: 'đang có 12 sản phẩm' }).waitFor();
+    await page.getByRole('button', { name: 'Xóa danh mục', exact: true }).click();
+    await page.getByText('đang có 12 sản phẩm').first().waitFor();
     assert.equal(categories.length, 2, 'Categories assigned to products cannot be deleted');
 
     const menuResponse = storePage.waitForResponse(response => response.url().includes('/categories/menu'));
     await storePage.reload();
     await menuResponse;
-    await storePage.locator('header button[aria-label="Toggle menu"]').click();
+    await storePage.locator('header button.header-action[aria-label="Danh mục"]').click();
+    await storePage.locator('#mobile-category-drawer').getByRole('button', { name: 'Laptop', exact: true }).click();
     for (const width of [320, 360, 375, 390, 430, 768]) {
       await storePage.setViewportSize({ width, height: 844 });
-      assert.equal(await storePage.getByRole('button', { name: 'Mở Laptop' }).count(), 0, `${width}px: inactive child categories are excluded from the mobile accordion`);
+      assert.equal(await storePage.locator('aside a[href="/customer/products?category=laptop-gaming"]').count(), 0, `${width}px: inactive child categories are excluded`);
       assert.equal(await storePage.locator('aside a[href="/customer/products?category=laptop"]').count(), 1);
-      if (width !== 768) {
-        await storePage.locator('aside').getByRole('button', { name: 'Đóng menu danh mục' }).click();
-        await storePage.locator('header button[aria-label="Toggle menu"]').click();
-      }
     }
     assert.deepEqual(errors, []);
     console.log('PASS category UI: create root/child, persist status/order fields, block product deletion, and show only active menu items');

@@ -2,15 +2,15 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { randomUUID, createHash } = require('node:crypto');
-const sharp = require('../../backend/node_modules/sharp');
-require('../../backend/node_modules/dotenv').config({ path: path.resolve(__dirname, '../../backend/.env') });
+const sharp = require('../../ComputerStoreAI-BE/node_modules/sharp');
+require('../../ComputerStoreAI-BE/node_modules/dotenv').config({ path: path.resolve(__dirname, '../../ComputerStoreAI-BE/.env') });
 
 // Uses the real API, database, multipart middleware, storage and Next media proxy.
 // Only this run's user and banner are created/removed; existing banners stay intact.
 (async () => {
-  const { prisma } = await import('../../backend/src/config/prisma.js');
-  const { createAccessToken } = await import('../../backend/src/services/token.service.js');
-  const { removeBannerMedia } = await import('../../backend/src/services/media.service.js');
+  const { prisma } = await import('../../ComputerStoreAI-BE/src/config/prisma.js');
+  const { createAccessToken } = await import('../../ComputerStoreAI-BE/src/services/token.service.js');
+  const { removeBannerMedia } = await import('../../ComputerStoreAI-BE/src/services/media.service.js');
   const base = process.env.TEST_URL || 'http://localhost:3000';
   const api = process.env.BANNER_TEST_API || 'http://127.0.0.1:5000/api';
   const marker = `banner-upload-${randomUUID()}`;

@@ -5,7 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 if (!process.argv.includes('--live')) throw new Error('Use --live explicitly; this test consumes Gemini quota.');
-const out = fileURLToPath(new URL('../../backend/reports/multiturn-fix/', import.meta.url));
+const out = fileURLToPath(new URL('../../ComputerStoreAI-BE/reports/multiturn-fix/', import.meta.url));
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });

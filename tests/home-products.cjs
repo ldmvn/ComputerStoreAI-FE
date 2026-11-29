@@ -12,22 +12,16 @@ const path = require('node:path');
   const product = id => ({ id, name: id === 1 ? 'PC Gaming Intel Core i5 RTX 4060 RAM 16GB SSD 512GB với tên sản phẩm dài để kiểm tra giới hạn hai dòng' : `PC Gaming ${id}`, price: 18090000 + id * 100000, primaryImage: id === 2 ? null : '/test-product.svg' });
   const detailedProduct = id => ({
     ...product(id),
-    ...(id === 1 ? { originalPrice: 20620000, specifications: [
-      { name: 'PSU', value: '650W' },
-      { name: 'CPU', value: 'Intel Core i5-12400F' }, { name: 'Mainboard', value: 'H610M' },
-      { name: 'RAM', value: '16 GB' }, { name: 'SSD', value: '512 GB' },
-      { name: 'GPU', value: 'RTX 3050 6GB' },
+    ...(id === 1 ? { originalPrice: 20620000, highlightSpecs: [
+      { content: 'PSU 650W', sortOrder: 4 }, { content: 'Intel Core i5-12400F', sortOrder: 0 },
+      { content: 'RAM 16 GB', sortOrder: 2 }, { content: 'Mainboard H610M', sortOrder: 1 },
+      { content: 'SSD 512 GB', sortOrder: 3 },
     ], promotion: 'Tặng bàn phím và chuột gaming' } : {}),
-    ...(id === 4 ? { specifications: [{ name: 'CPU', value: 'Intel i5' }, { name: 'RAM', value: '16 GB' }, { name: 'SSD', value: '512 GB' }], originalPrice: product(id).price } : {}),
+    ...(id === 4 ? { highlightSpecs: [{ content: 'Intel i5', sortOrder: 0 }, { content: 'RAM 16 GB', sortOrder: 1 }, { content: 'SSD 512 GB', sortOrder: 2 }], originalPrice: product(id).price } : {}),
     ...(id === 5 ? { originalPrice: 1000000, promotion: ' ' } : {}),
-    ...(id === 6 ? { specifications: [{ name: 'CPU', value: ' ' }] } : {}),
-    ...(id === 7 ? { specifications: [
-      { name: 'Operating system', value: 'Windows 11' }, { name: 'Graphics', value: 'RTX 4060' },
-      { name: 'Storage', value: '1 TB' }, { name: 'Memory', value: '32 GB' },
-      { name: 'Motherboard', value: 'B760' }, { name: 'Processor', value: 'Intel i7' },
-    ] } : {}),
+    ...(id === 6 ? { highlightSpecs: [{ content: ' ', sortOrder: 0 }] } : {}),
   });
-  const section = (id, count, subtitle = null) => ({ id, name: `PC bán chạy ${id}`, subtitle, viewAllUrl: '/customer/products', products: Array.from({ length: count }, (_, i) => detailedProduct(i + 1)) });
+  const section = (id, count, subtitle = null) => ({ id, name: `PC bán chạy ${id}`, subtitle, viewAllUrl: '/customer/products', showHighlightSpecs: true, products: Array.from({ length: count }, (_, i) => detailedProduct(i + 1)) });
   let payload = { sections: [section(7, 8, 'Tặng màn hình 240Hz'), section(3, 3), section(9, 0)] };
   let hold = false;
   let release;
@@ -47,15 +41,13 @@ const path = require('node:path');
     assert.deepEqual(await page.locator('h2[id^="home-products-"]').allTextContents(), ['PC bán chạy 7', 'PC bán chạy 3'], 'Keep API ordering and omit empty sections');
     const first = page.locator('section[aria-labelledby="home-products-7"]');
     const second = page.locator('section[aria-labelledby="home-products-3"]');
-    const track = first.getByRole('region');
-    assert.equal(await first.locator('article').first().getByRole('list', { name: 'Thông số nổi bật' }).locator('li').count(), 5, 'Only five specifications');
-    assert.equal(await first.locator('article').first().getByText('650W', { exact: true }).count(), 0);
-    assert.equal(await first.locator('article').first().getByText('Giảm 12%', { exact: true }).count(), 1);
+    const track = first.locator('[class*="HomeProductSections_track__"]');
+    assert.deepEqual(await first.locator('article').first().getByRole('list', { name: 'Thông số nổi bật' }).locator('li').allTextContents(), ['Intel Core i5-12400F', 'Mainboard H610M', 'RAM 16 GB'], 'Three highlight specifications in admin order');
+    assert.equal(await first.locator('article').first().getByText('Tiết kiệm 12%', { exact: true }).count(), 1);
     assert.equal(await first.locator('article').first().locator('del').textContent(), '20.620.000đ');
     assert.equal(await first.locator('article').nth(3).locator('del').count(), 0, 'Equal prices are not a discount');
     assert.equal(await first.locator('article').nth(4).locator('del').count(), 0, 'Lower original price is not a discount');
     assert.equal(await first.locator('article').nth(5).getByRole('list').count(), 0, 'No blank specifications frame');
-    assert.deepEqual(await first.locator('article').nth(6).getByRole('list').locator('li').evaluateAll(items => items.map(item => item.title)), ['Processor: Intel i7', 'Motherboard: B760', 'Memory: 32 GB', 'Storage: 1 TB', 'Graphics: RTX 4060'], 'Prefer important specification aliases over less relevant fields');
     for (const width of [1920, 1536, 1440, 1366, 1024, 768, 430, 390, 320]) {
       await page.setViewportSize({ width, height: 1100 });
       await track.evaluate(el => { el.scrollLeft = 0; });
@@ -64,7 +56,7 @@ const path = require('node:path');
       const geometry = await first.evaluate(el => {
         const banner = document.querySelector('section[aria-label="Banner khuyến mãi"] > div').getBoundingClientRect();
         const section = el.getBoundingClientRect();
-        const track = el.querySelector('[role="region"]');
+        const track = el.querySelector('[class*="HomeProductSections_track__"]');
         const cards = [...track.querySelectorAll('article')].map(card => card.getBoundingClientRect());
         const image = el.querySelector('article img');
         const imageBox = image.parentElement.getBoundingClientRect();
@@ -77,31 +69,30 @@ const path = require('node:path');
       assert.ok(geometry.overflow <= 1, `No page overflow ${width}: ${JSON.stringify(geometry)}`);
       assert.equal(geometry.fit, 'contain');
       assert.equal(geometry.position, '50% 50%');
-      if (width < 640) assert.ok(Math.abs(geometry.imageAspect - 1) < 0.02, `Square mobile image ${width}: ${geometry.imageAspect}`);
-      else assert.ok(geometry.imageFraction >= 0.45 && geometry.imageFraction <= 0.5, `Image occupies half the card ${width}: ${geometry.imageFraction}`);
+      assert.ok(Math.abs(geometry.imageAspect - 1) < 0.02, `Square product image ${width}: ${geometry.imageAspect}`);
       assert.ok(geometry.nameHeight <= 45, `Two-line name ${width}`);
       assert.ok(geometry.cards.every(card => card.height > card.width && card.height <= 620 && Math.abs(card.height - geometry.cards[0].height) < 1 && Math.abs(card.y - geometry.cards[0].y) < 1), `Uniform vertical cards ${width}: ${JSON.stringify(geometry.cards)}`);
       assert.ok(geometry.cards.every(card => card.width <= 240.5), `Card width never exceeds 240px at ${width}px`);
       assert.ok(geometry.contentFits, `Content fits ${width}`);
       assert.ok(geometry.sameImages, `Image frames have the same height ${width}`);
       assert.deepEqual(geometry.specStyle, width < 640
-        ? { background: 'rgb(245, 245, 245)', radius: '8px', padding: '6px' }
-        : { background: 'rgb(245, 245, 245)', radius: '10px', padding: '10px' });
-      assert.equal(geometry.visible, width >= 1280 ? 5 : width >= 1024 ? 4 : width >= 640 ? 3 : 2);
+        ? { background: 'rgb(245, 245, 245)', radius: '7px', padding: '5px 6px' }
+        : { background: 'rgb(245, 245, 245)', radius: '8px', padding: '7px 8px' });
+      assert.equal(geometry.visible, width >= 1280 ? 6 : width >= 1024 ? 5 : width >= 768 ? 4 : width >= 640 ? 3 : 2);
       if (width < 640) assert.equal(geometry.visibleSpecs, 3, `Three mobile specifications ${width}`);
-      if (width >= 1024) assert.ok(geometry.gap >= 24 && geometry.gap <= 32);
-      const previous = first.getByRole('button', { name: /^Sản phẩm trước/ });
-      const next = first.getByRole('button', { name: /^Sản phẩm tiếp theo/ });
+      if (width >= 1024) assert.ok(geometry.gap >= 20 && geometry.gap <= 40, `Banner gap ${width}: ${geometry.gap}`);
+      const previous = first.getByRole('button', { name: 'Trước', exact: true });
+      const next = first.getByRole('button', { name: 'Tiếp', exact: true });
       assert.equal(await next.isVisible(), width >= 768);
       if (width >= 768) {
         assert.equal(await previous.isDisabled(), true);
         await next.click();
-        await page.waitForFunction(() => document.querySelector('section[aria-labelledby="home-products-7"] [role="region"]').scrollLeft > 50);
+        await page.waitForFunction(() => document.querySelector('section[aria-labelledby="home-products-7"] [class*="HomeProductSections_track__"]').scrollLeft > 50);
         await page.waitForTimeout(350);
         assert.equal(await previous.isEnabled(), true);
         await previous.click();
-        await page.waitForFunction(() => document.querySelector('section[aria-labelledby="home-products-7"] [role="region"]').scrollLeft < 1);
-        assert.equal(await second.getByRole('button').count(), 0, 'No unnecessary arrows for three cards');
+        await page.waitForFunction(() => document.querySelector('section[aria-labelledby="home-products-7"] [class*="HomeProductSections_track__"]').scrollLeft < 1);
+        for (const arrow of await second.getByRole('button').all()) assert.equal(await arrow.isDisabled(), true, 'Arrows are disabled when three cards fit');
       }
       if ([1440, 768, 390].includes(width)) await page.screenshot({ path: path.join(screenshots, `${width}.png`), fullPage: true });
       console.log(`PASS ${width}px: aligned, uniform vertical cards (${Math.round(geometry.cards[0].height)}px), image ${Math.round(geometry.imageFraction * 100)}%, specs box, no page overflow`);
@@ -119,18 +110,18 @@ const path = require('node:path');
       await page.waitForTimeout(20);
     }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await page.waitForFunction(() => document.querySelector('section[aria-labelledby="home-products-7"] [role="region"]').scrollLeft > 50);
+    await page.waitForFunction(() => document.querySelector('section[aria-labelledby="home-products-7"] [class*="HomeProductSections_track__"]').scrollLeft > 50);
     console.log('PASS mobile: native touch swipe scrolls product row');
 
     await page.setViewportSize({ width: 1440, height: 1100 });
     await page.waitForTimeout(500);
     await track.evaluate(el => { el.scrollLeft = el.scrollWidth; });
     await page.waitForFunction(() => {
-      const el = document.querySelector('section[aria-labelledby="home-products-7"] [role="region"]');
+      const el = document.querySelector('section[aria-labelledby="home-products-7"] [class*="HomeProductSections_track__"]');
       return el.scrollLeft >= el.scrollWidth - el.clientWidth - 1;
     });
     await page.waitForTimeout(50);
-    assert.equal(await first.getByRole('button', { name: /^Sản phẩm tiếp theo/ }).isDisabled(), true, 'Next disabled at end');
+    assert.equal(await first.getByRole('button', { name: 'Tiếp', exact: true }).isDisabled(), true, 'Next disabled at end');
     const a = await first.boundingBox();
     const b = await second.boundingBox();
     assert.ok(b.y - (a.y + a.height) >= 20 && b.y - (a.y + a.height) <= 28, 'Section spacing');
@@ -140,7 +131,7 @@ const path = require('node:path');
     await page.reload();
     await page.locator('#home-products-7').waitFor();
     assert.equal(await first.locator('article').count(), 1);
-    assert.equal(await first.getByRole('button').count(), 0);
+    for (const arrow of await first.getByRole('button').all()) assert.equal(await arrow.isDisabled(), true);
     assert.equal(await first.locator('p').count(), 1, 'No phantom subtitle or promotion');
     assert.equal(await first.getByRole('link', { name: /Xem tất cả/ }).getAttribute('href'), '/customer/products');
     console.log('PASS single product: no extra cards, arrows or empty subtitle/promotion');

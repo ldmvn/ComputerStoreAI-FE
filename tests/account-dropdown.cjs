@@ -6,14 +6,13 @@ const assert = require('node:assert/strict');
   try {
     for (const role of ['USER', 'ADMIN']) {
       const context = await browser.newContext();
-      await context.addInitScript(() => sessionStorage.setItem('accessToken', 'test-token'));
       await context.route('**/auth/me', (route) => route.fulfill({ json: { user: { id: 1, fullName: 'Người dùng kiểm thử', email: 'account-test@example.com', role } } }));
       const page = await context.newPage();
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
       await page.goto(`${process.env.TEST_URL || 'http://localhost:3100'}/`);
       const trigger = page.getByRole('button', { name: 'Tài khoản: Người dùng kiểm thử', exact: true });
-      const menu = page.getByRole('navigation', { name: 'Menu tài khoản' });
+      const menu = page.locator('header').getByRole('navigation', { name: 'Menu tài khoản' }); // the profile sidebar uses the same label
       await trigger.click();
       assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
       assert.ok(await page.getByText('account-test@example.com', { exact: true }).isVisible());
@@ -49,7 +48,7 @@ const assert = require('node:assert/strict');
       await page.evaluate(() => { window.accountNavigationMarker = true; });
       await menu.getByRole('link', { name: 'Tài khoản của tôi' }).click();
       await page.waitForURL('**/customer/profile');
-      await page.getByRole('heading', { name: 'Tài khoản của tôi' }).waitFor();
+      await page.getByRole('heading', { name: 'Thông tin tài khoản' }).waitFor();
       assert.equal(await page.evaluate(() => window.accountNavigationMarker), true);
       assert.equal(await menu.count(), 0);
       await trigger.click();
@@ -57,6 +56,9 @@ const assert = require('node:assert/strict');
       await page.waitForURL('**/customer/profile/orders');
       await page.getByRole('heading', { name: 'Đơn hàng của tôi' }).waitFor();
       await trigger.click();
+      // A real logout clears the cookie, so the session endpoint stops returning the user.
+      await context.route('**/auth/logout', (route) => route.fulfill({ json: { success: true } }));
+      await context.route('**/auth/me', (route) => route.fulfill({ status: 401, json: { message: 'Unauthorized' } }));
       await menu.getByRole('button', { name: 'Đăng xuất' }).click();
       await page.getByRole('button', { name: 'Đăng nhập', exact: true }).waitFor();
       assert.equal(await menu.count(), 0);

@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-const out = fileURLToPath(new URL('../../backend/reports/citation-display/', import.meta.url));
+const out = fileURLToPath(new URL('../../ComputerStoreAI-BE/reports/citation-display/', import.meta.url));
 await mkdir(out, { recursive: true });
-const corpus = JSON.parse(await readFile(new URL('../../backend/tests/fixtures/rag-phase3-corpus.json', import.meta.url), 'utf8'));
+const corpus = JSON.parse(await readFile(new URL('../../ComputerStoreAI-BE/tests/fixtures/rag-phase3-corpus.json', import.meta.url), 'utf8'));
 function citation(number, productId, chunkIndex) {
   const original = corpus.find(c => c.id === `product:${productId}::chunk-${chunkIndex}`);
   assert.ok(original);

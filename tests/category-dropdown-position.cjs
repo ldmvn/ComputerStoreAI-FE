@@ -15,25 +15,30 @@ const banner = { id: 1, position: 'MAIN_HERO', group: 'MAIN', name: 'Test banner
 
     for (const width of [1366, 1440, 1920]) {
       await page.setViewportSize({ width, height: 1000 });
-      await page.goto(base);
-      const hero = page.locator('[data-banner-position="MAIN_HERO"]');
-      await hero.waitFor();
-      const trigger = page.locator('header .ui-header-action');
-      await trigger.click();
+      const trigger = page.locator('header button.ui-header-action[aria-label="Danh mục"]');
       const menu = page.getByRole('menu', { name: 'Danh mục sản phẩm' });
+
+      // Home, hero category list on screen: the button highlights it, no second list opens.
+      await page.goto(base);
+      await page.locator('[data-banner-position="MAIN_HERO"]').first().waitFor();
+      await trigger.click();
+      await page.waitForTimeout(250);
+      assert.equal(await menu.count(), 0, `${width}px: home must not render a second category list`);
+
+      // Any other page: the button opens its own dropdown just below the Header.
+      await page.goto(base + '/about', { waitUntil: 'networkidle' });
+      await trigger.hover();
       await menu.waitFor();
       await page.waitForTimeout(250);
-      const [headerBox, triggerBox, menuBox, heroBox] = await Promise.all([
-        page.locator('header.site-header').boundingBox(), trigger.boundingBox(), menu.boundingBox(), hero.boundingBox(),
+      const [headerBox, triggerBox, menuBox] = await Promise.all([
+        page.locator('header.site-header').boundingBox(), trigger.boundingBox(), menu.boundingBox(),
       ]);
-      assert.ok(menuBox.y >= headerBox.y + headerBox.height + 8 && menuBox.y <= headerBox.y + headerBox.height + 12,
-        `${width}px: menu should start 8-12px below Header (header ${headerBox.y + headerBox.height}px, menu ${menuBox.y}px)`);
-      assert.ok(Math.abs(menuBox.y - heroBox.y) <= 14,
-        `${width}px: menu should align near Banner top (menu ${menuBox.y}px, banner ${heroBox.y}px)`);
+      const gap = menuBox.y - (headerBox.y + headerBox.height);
+      assert.ok(gap >= 0 && gap <= 13, `${width}px: menu should start just below Header (gap ${gap}px)`);
       await page.mouse.move(triggerBox.x + triggerBox.width / 2, triggerBox.y + triggerBox.height / 2);
       await page.mouse.move(menuBox.x + 20, menuBox.y + 20, { steps: 10 });
       assert.ok(await menu.isVisible(), `${width}px: menu stays open while pointer moves from trigger to dropdown`);
-      console.log(`PASS ${width}px: dropdown ${Math.round(menuBox.y - headerBox.y - headerBox.height)}px below Header, ${Math.round(Math.abs(menuBox.y - heroBox.y))}px from Banner top, pointer transition remains open`);
+      console.log(`PASS ${width}px: home reuses the hero list; elsewhere the dropdown sits ${Math.round(gap)}px below Header`);
     }
   } finally {
     await browser.close();

@@ -18,14 +18,14 @@ const assert = require('node:assert/strict');
       for (const width of [320, 360, 430, 640, 768, 1024, 1366, 1920]) {
         await page.setViewportSize({ width, height: 960 });
         {
-          const actions = [header.getByRole('link', { name: 'Yêu thích', exact: true }), header.getByRole('link', { name: 'Giỏ hàng', exact: true })];
+          const actions = [header.locator('a[href="/customer/wishlist"]'), header.locator('a[href="/customer/cart"]')];
           assert.equal(await header.getByRole('link', { name: 'Dashboard', exact: true }).count(), role === 'ADMIN' ? 1 : 0);
           if (role === 'ADMIN') actions.push(header.getByRole('link', { name: 'Dashboard', exact: true }));
           actions.push(account);
           const logo = await header.locator('img').boundingBox();
           let previousRight = logo.x + logo.width;
           for (const action of actions) {
-            assert.ok(await action.isVisible());
+            assert.ok(await action.isVisible(), `${role} ${width}: ${action} is not visible`);
             const box = await action.boundingBox();
             assert.ok(box.x >= previousRight - 1 && box.x + box.width <= width, `${role} ${width}: action overlap/overflow`);
             assert.ok(Math.abs(box.y + box.height / 2 - logo.y - logo.height / 2) < 2, `${role} ${width}: single top row`);
@@ -33,8 +33,8 @@ const assert = require('node:assert/strict');
             previousRight = box.x + box.width;
           }
           const search = await header.locator('input[type="search"]').boundingBox();
-          if (width < 1024) {
-            assert.ok(search.y >= logo.y + logo.height && search.width >= (await header.boundingBox()).width - 34, 'Full-width second search row');
+          if (width < 768) {
+            assert.ok(search.y >= logo.y + logo.height && search.width >= Math.min((await header.boundingBox()).width - 80, 560), `Wide second search row (${search.width}px at ${width}px)`);
           } else {
             assert.ok(Math.abs(search.y + search.height / 2 - logo.y - logo.height / 2) < 2, 'Desktop search stays on first row');
             assert.ok(search.width >= 100 && search.width <= 501, `Desktop search width ${search.width}`);

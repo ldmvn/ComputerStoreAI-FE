@@ -11,18 +11,23 @@ const assert = require('node:assert/strict');
         localStorage.setItem('authUser', JSON.stringify({ role: 'ADMIN' }));
       });
       await context.route('**/auth/me', route => route.fulfill({ status: role === 'EXPIRED' ? 401 : 200, json: { user: { id: 1, fullName: 'Test Account', email: 'test@example.com', phone: '0123456789', role } } }));
+      await context.route('**/admin/roles/my-permissions', route => route.fulfill({ json: { permissions: ['*'] } }));
       const page = await context.newPage();
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
       for (const path of ['/admin/dashboard', '/admin/products', '/admin/orders', '/admin/settings/store']) {
         await page.goto(base + path);
         if (role !== 'ADMIN') {
-          await page.waitForURL(base + '/');
+          await page.getByRole('dialog').waitFor();
           assert.equal(await page.getByRole('navigation', { name: 'Điều hướng quản trị' }).count(), 0);
         } else {
           await page.getByRole('navigation', { name: 'Điều hướng quản trị' }).waitFor();
           await page.locator('main h1').waitFor();
         }
+      }
+      if (role !== 'ADMIN') {
+        await page.getByRole('button', { name: 'Đóng cửa sổ đăng nhập' }).click();
+        await page.waitForURL(base + '/');
       }
       if (role === 'ADMIN') {
         await page.goto(base + '/admin/dashboard');
@@ -49,13 +54,15 @@ const assert = require('node:assert/strict');
         await page.getByRole('link', { name: 'Xem cửa hàng' }).click();
         await page.waitForURL(base + '/');
         await page.getByRole('button', { name: 'Tài khoản: Test Account' }).click();
+        await context.route('**/auth/logout', route => route.fulfill({ json: { success: true } }));
         await page.getByRole('button', { name: 'Đăng xuất' }).click();
         // The init script seeds every document; disable it by rejecting the
         // synthetic token on the following full navigation.
         await context.unroute('**/auth/me');
         await context.route('**/auth/me', route => route.fulfill({ status: 401, json: { message: 'Expired' } }));
         await page.goto(base + '/admin/orders');
-        await page.waitForURL(base + '/');
+        await page.getByRole('dialog').waitFor();
+        assert.equal(await page.getByRole('navigation', { name: 'Điều hướng quản trị' }).count(), 0);
       }
       assert.deepEqual(errors, []);
       console.log(`PASS ${role || 'guest'}: admin routes and access protection`);
