@@ -1,0 +1,12 @@
+node_modules
+.next
+# .env.local chứa địa chỉ backend của máy cá nhân, không được đưa vào bản build.
+.env
+.env.*
+.git
+tests
+docs
+graphify-out
+.claude
+*.log
+*.tsbuildinfo
