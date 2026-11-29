@@ -22,7 +22,7 @@ import AddressForm from '@/app/customer/profile/addresses/AddressForm';
 import { apiRequest, ApiRequestError, mediaUrl } from '@/services/http.client';
 import VietQrPopup from '@/components/checkout/VietQrPopup';
 import type { Order, OrderItem, OrderStatus } from '@/types/order.type';
-import { PAYMENT_STATUS_LABEL, type Payment, type PaymentAttempt } from '@/types/payment.type';
+import { PAYMENT_STATUS_LABEL, displayPaymentStatus, type Payment, type PaymentAttempt } from '@/types/payment.type';
 
 // Thời hạn đổi trả (ngày) kể từ ngày giao thành công; khớp với chính sách ở chân trang, /returns và /policy/return.
 const RETURN_WINDOW_DAYS = 14;
@@ -470,7 +470,7 @@ export default function OrderDetailPage() {
     );
   }
 
-  const paymentStatus = order.payment?.status;
+  const paymentStatus = order.payment ? displayPaymentStatus(order.payment) : undefined;
   const pendingPayment = order.status === 'PENDING' &&
     (paymentStatus === 'CANCELLED' || paymentStatus === 'FAILED' || paymentStatus === 'EXPIRED');
   const meta = pendingPayment
@@ -760,8 +760,8 @@ export default function OrderDetailPage() {
               <>
                 {/* Status badge */}
                 <div className="mt-2 flex items-center gap-2">
-                  <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${PAYMENT_STATUS_COLOR[order.payment.status] ?? 'bg-slate-100 text-slate-600'}`}>
-                    {PAYMENT_STATUS_LABEL[order.payment.status]}
+                  <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${PAYMENT_STATUS_COLOR[displayPaymentStatus(order.payment)] ?? 'bg-slate-100 text-slate-600'}`}>
+                    {PAYMENT_STATUS_LABEL[displayPaymentStatus(order.payment)]}
                   </span>
                   {reconciling && (
                     <span className="inline-flex items-center gap-1 text-xs text-slate-400">
@@ -792,7 +792,7 @@ export default function OrderDetailPage() {
                     className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {vnpayLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
-                    {['PENDING', 'PROCESSING'].includes(order.payment.status) ? 'Thanh toán ngay' : 'Thanh toán lại'}
+                    {['PENDING', 'PROCESSING'].includes(displayPaymentStatus(order.payment)) ? 'Thanh toán ngay' : 'Thanh toán lại'}
                   </button>
                 )}
 
@@ -805,7 +805,7 @@ export default function OrderDetailPage() {
                     className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#a50064] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#8c0055] disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {momoLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
-                    {['PENDING', 'PROCESSING'].includes(order.payment.status) ? 'Thanh toán ngay' : 'Thanh toán lại'}
+                    {['PENDING', 'PROCESSING'].includes(displayPaymentStatus(order.payment)) ? 'Thanh toán ngay' : 'Thanh toán lại'}
                   </button>
                 )}
               </>

@@ -48,3 +48,11 @@ export type Payment = {
   paidAt: string | null;
   attempts: PaymentAttempt[];
 };
+
+// Một lần thử qua cổng bị hủy hoặc lỗi không đóng khoản thanh toán (khách vẫn trả lại được),
+// nên để hiển thị cho khách thì lấy trạng thái của lần thử mới nhất.
+export function displayPaymentStatus(payment: Pick<Payment, 'status' | 'attempts'>): PaymentStatus {
+  const latest = payment.attempts?.[0]?.status;
+  const open = payment.status === 'PENDING' || payment.status === 'PROCESSING';
+  return open && (latest === 'FAILED' || latest === 'CANCELLED' || latest === 'EXPIRED') ? latest : payment.status;
+}

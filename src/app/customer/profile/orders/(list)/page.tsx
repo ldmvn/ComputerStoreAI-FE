@@ -34,6 +34,7 @@ import {
 import { useCheckoutStore } from '@/store/checkout.store';
 import { mediaUrl } from '@/services/http.client';
 import type { Order, OrderStats, OrderStatus } from '@/types/order.type';
+import { displayPaymentStatus } from '@/types/payment.type';
 import { useRouter } from 'next/navigation';
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
@@ -76,7 +77,7 @@ function OrderCard({ order, onCancel, cancelling, cancelError, onReorder, reorde
   order: Order; onCancel: (id: number) => void; cancelling: boolean; cancelError?: string;
   onReorder: (id: number) => void; reordering: boolean;
 }) {
-  const paymentStatus = order.payment?.status;
+  const paymentStatus = order.payment ? displayPaymentStatus(order.payment) : undefined;
   const pendingPayment = order.status === 'PENDING' &&
     (paymentStatus === 'CANCELLED' || paymentStatus === 'FAILED' || paymentStatus === 'EXPIRED');
   const meta = pendingPayment
