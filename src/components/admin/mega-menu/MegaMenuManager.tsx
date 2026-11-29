@@ -469,7 +469,7 @@ export default function MegaMenuManager() {
 
           {/* Enable toggle + actions */}
           {categoryId > 0 && !loading && (
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 sm:shrink-0">
               <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm hover:border-slate-300">
                 <input
                   type="checkbox" checked={enabled} disabled={busy}

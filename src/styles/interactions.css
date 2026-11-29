@@ -143,6 +143,7 @@
   .ui-menu-item,
   .ui-link,
   :is(.header-action, .ui-header-action) > svg:first-child,
+  :is(.header-action, .ui-header-action) > span.header-icon > svg,
   .ui-avatar,
   .ui-search > svg,
   .ui-menu-item > svg,

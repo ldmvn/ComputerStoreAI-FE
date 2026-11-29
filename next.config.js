@@ -64,6 +64,7 @@ const nextConfig = {
       { source: '/cart', destination: '/customer/cart', permanent: true },
       { source: '/checkout', destination: '/customer/checkout', permanent: true },
       { source: '/wishlist', destination: '/customer/wishlist', permanent: true },
+      { source: '/admin/payments', destination: '/admin/orders', permanent: false },
       { source: '/dashboard', destination: '/admin/dashboard', permanent: true },
       { source: '/dashboard/:path+', destination: '/admin/:path+', permanent: true },
     ];
