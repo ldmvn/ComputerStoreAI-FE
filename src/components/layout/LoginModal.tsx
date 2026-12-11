@@ -9,6 +9,7 @@ import ForgotPasswordForm from '@/components/auth/ForgotPasswordForm';
 import type { RecoveryMode } from '@/components/auth/ForgotPasswordForm';
 import { useToast } from '@/components/ui/Toast';
 import { useAuthModal } from '@/store/authModal.store';
+import { useBrandingStore } from '@/store/branding.store';
 
 // Logo "G" nhiều màu chính thức của Google (theo hướng dẫn thương hiệu Google Sign-In).
 function GoogleLogo() {
@@ -53,6 +54,10 @@ export default function LoginModal({ isOpen, onClose, initialMode = 'login' }: L
   const [isVisible, setIsVisible] = useState(false);
   const login = useAuthStore((state) => state.login);
   const firePendingCallback = useAuthModal((state) => state.firePendingCallback);
+  const hydrateBranding = useBrandingStore((s) => s.hydrate);
+  const logoUrl = useBrandingStore((s) => s.logoUrl);
+
+  useEffect(() => { void hydrateBranding(); }, [hydrateBranding]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -207,7 +212,7 @@ export default function LoginModal({ isOpen, onClose, initialMode = 'login' }: L
           <X className="h-5 w-5" />
         </button>
         <aside className="relative hidden min-h-[580px] flex-col items-center justify-center overflow-hidden border-r border-slate-200 bg-white p-10 md:flex">
-          <img src="/logo.png" alt="DUCMANH PC" className="h-auto w-44 object-contain" />
+          <img src={logoUrl || '/logo.png'} alt="DUCMANH PC" className="h-auto w-44 object-contain" />
           <p className="mt-5 text-center text-sm font-medium leading-relaxed text-slate-400 tracking-wide">
             Khám Phá công nghệ mỗi ngày
           </p>

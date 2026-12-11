@@ -1,9 +1,11 @@
 'use client';
 
+import { useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Home, Menu, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useAuthStore } from '@/store/auth.store';
+import { useBrandingStore } from '@/store/branding.store';
 import AdminUserMenu from './AdminUserMenu';
 
 type DashboardTopbarProps = {
@@ -14,6 +16,10 @@ type DashboardTopbarProps = {
 
 export default function DashboardTopbar({ collapsed, onToggleSidebar, onOpenMobileSidebar }: DashboardTopbarProps) {
   const user = useAuthStore((state) => state.user);
+  const hydrateBranding = useBrandingStore((s) => s.hydrate);
+  const logoUrl = useBrandingStore((s) => s.logoUrl);
+
+  useEffect(() => { void hydrateBranding(); }, [hydrateBranding]);
 
   return (
     <header className="site-header h-[var(--header-main-height)] shrink-0 border-b">
@@ -38,7 +44,7 @@ export default function DashboardTopbar({ collapsed, onToggleSidebar, onOpenMobi
           {collapsed ? <PanelLeftOpen className="h-5 w-5" aria-hidden="true" /> : <PanelLeftClose className="h-5 w-5" aria-hidden="true" />}
         </button>
         <Link href="/admin/dashboard" className="shrink-0" aria-label="Trang chủ quản trị">
-          <Image src="/logo.png" alt="DUCMANH PC" width={120} height={52} className="h-9 w-auto object-contain" priority />
+          <Image src={logoUrl || '/logo.png'} alt="DUCMANH PC" width={120} height={52} className="h-9 w-auto object-contain" priority unoptimized />
         </Link>
       </div>
       <div className="ml-auto flex shrink-0 items-center justify-end gap-2 sm:gap-4">
